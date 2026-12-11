@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Marble drop</title>
+<meta name="claude:search" content="A marble run game in the browser. Place bars, splitter gates that divide numbered marbles, portals, black holes, hidden singularities, bouncy pads, fans and conveyors, then drop marbles and watch them roll, split, teleport and orbit with realistic 2D physics. Similar to a marble run, Plinko or a physics sandbox, with division practice, unlocks and saved courses.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE playful workshop toy, built by a parent and kid
+   IDEA a wooden marble-run board in a maple frame
+   PICTURE the board itself: slate inside the frame, glassy numbered marbles, mint gates, pads, fans, belts
+   COLOUR/TYPE maple wood, slate board, orange action colour; Fredoka titles and numbers, Inter text
+   LAYOUT drop bar and board on top, workshop controls under it; side by side on wide screens */
+:root{color-scheme:light dark;--bg:light-dark(#efe4cf,#17130e);--ink:light-dark(#2a1d10,#f1e6d2);--btn:light-dark(#fffaf0,#2a2219);--line:light-dark(#d4bf98,#4a3b2a);--on:#2b7a5f;--go:#ff6a2b;--card:light-dark(#f8f0e0,#211a13)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button{font:600 15px/1 Inter,system-ui,sans-serif;min-height:44px;padding:0 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--btn);color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+button.on{background:var(--on);border-color:var(--on);color:#fff}
+button:disabled{opacity:.5;cursor:not-allowed}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.wrap{max-width:1020px;margin:0 auto;padding:12px max(4vw,12px) 32px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+h1{font:600 32px/1.05 Fredoka,system-ui,sans-serif;margin:0}
+.sub{margin:4px 0 0;font-size:15px;opacity:.8}
+.play{display:grid;gap:8px;justify-items:center}
+.top{position:sticky;top:0;z-index:5;display:flex;gap:8px;width:min(100%,520px);padding:6px 0;background:var(--bg)}
+.top .go{flex:1;background:var(--go);border-color:var(--go);color:#fff;font-size:17px}
+.frame{position:relative;background:linear-gradient(135deg,#c4844a,#8f5726);padding:12px;border-radius:18px;box-shadow:0 10px 24px rgba(0,0,0,.25),inset 0 2px 0 rgba(255,255,255,.3);width:min(100%,calc((100svh - 90px)*420/640 + 24px),520px)}
+canvas{display:block;width:100%;aspect-ratio:420/640;border-radius:8px;background:#1c2a25;touch-action:none;cursor:crosshair}
+.toast{position:absolute;top:22px;left:50%;transform:translateX(-50%);background:#fff7e6;color:#2a1d10;font:600 15px/1.3 Inter,system-ui,sans-serif;padding:10px 16px;border-radius:999px;box-shadow:0 6px 16px rgba(0,0,0,.3);max-width:88%;text-align:center;pointer-events:none}
+@media(min-width:880px){.wrap{grid-template-columns:auto 330px;align-items:start}.head{grid-column:1/-1}.play{position:sticky;top:0}}
+</style>
+<main class="wrap">
+<header class="head"><h1>Marble drop</h1><p class="sub">Build a course, then let the marbles go. Each marble's number is its weight.</p></header>
+<div class="play">
+  <div class="top"><button id="drop" class="go">Drop marbles</button><button id="slow" aria-pressed="false">Slow-mo</button></div>
+  <div class="frame"><canvas id="board" aria-label="Marble board. Tap to place items, drag to move them."></canvas>
+    <div id="toast" class="toast" hidden></div>
+  </div>
+</div>
+<style>
+.panel{display:grid;gap:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.lab{margin:0;font-size:13px;font-weight:600;opacity:.8}
+.count{font-variant-numeric:tabular-nums;white-space:nowrap}
+.count.full{color:#c2412d}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.warn{color:#c2412d}
+.val{font:600 17px/1 Fredoka,system-ui,sans-serif;padding:0 4px;white-space:nowrap}
+.hint{margin:0;font-size:15px;min-height:3em}
+.card{background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px}
+.card h2{font:600 19px/1.1 Fredoka,system-ui,sans-serif;margin:0 0 4px}
+.lvl{margin:0 0 8px;font-size:14px;opacity:.8;font-variant-numeric:tabular-nums}
+#log{list-style:none;margin:0;padding:0;display:grid;gap:4px;font:500 18px/1.3 Fredoka,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#log li.no{font-size:15px;opacity:.7;font-family:Inter,system-ui,sans-serif}
+#log:empty::before{content:"Drop marbles through a splitter gate to see the sums here.";font:14px/1.4 Inter,system-ui,sans-serif;opacity:.65}
+.stats{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;margin:0;font-size:14px}
+.stats dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats dt{opacity:.8}
+details.card summary{font:600 17px/1.2 Fredoka,system-ui,sans-serif;cursor:pointer;min-height:28px}
+.set{display:grid;gap:10px;margin-top:10px}
+.set label{display:grid;gap:4px;font-size:14px}
+.set .chk{display:flex;gap:10px;align-items:center;font-size:15px}
+.set input[type=checkbox]{width:22px;height:22px;accent-color:var(--on)}
+input[type=range]{width:100%;accent-color:var(--go)}
+input[type=text]{font:16px Inter,system-ui,sans-serif;min-height:44px;padding:0 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--btn);color:var(--ink);flex:1}
+#courses{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+#courses li{display:flex;gap:8px;align-items:center}
+#courses span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#courses:empty::before{content:"No saved courses yet.";font-size:14px;opacity:.65}
+.note{margin:0;font-size:13px;opacity:.65}
+</style>
+<section class="panel">
+  <div><div class="row"><p class="lab">Place pieces · <span class="count" id="count">Items 0 / 12</span></p><button id="undo">Undo</button></div>
+    <div class="tools" id="tools"></div></div>
+  <p class="hint" id="hint">Tap the board to add a bar. Drag anything to move it.</p>
+  <div id="sel" hidden><p class="lab" id="selName" style="margin-bottom:6px">Selected</p><div class="tools" id="selTools"></div></div>
+  <div class="card"><h2>Maths counter</h2><p class="lvl" id="lvl">Level 1 · Divisions: 0</p><ol id="log"></ol></div>
+  <div class="card"><h2>Fun stats</h2><dl class="stats">
+    <dt>Marbles in play</dt><dd id="stPlay">0</dd>
+    <dt>Longest orbit</dt><dd id="stOrb">0.0 s</dd>
+    <dt>Biggest split</dt><dd id="stBig">none yet</dd>
+    <dt>Fastest marble</dt><dd id="stFast">0 px/s</dd>
+    <dt>Through portals · swallowed</dt><dd id="stPort">0 · 0</dd></dl></div>
+  <details class="card"><summary>Settings</summary><div class="set">
+    <label>Gravity <output id="oGrav">1.0</output><input type="range" id="grav" min="0.2" max="2" step="0.1" value="1"></label>
+    <label>Bounciness <output id="oBounce">0.35</output><input type="range" id="bounce" min="0" max="0.9" step="0.05" value="0.35"></label>
+    <label class="chk"><input type="checkbox" id="snap"> Snap to grid</label>
+    <div class="tools"><button id="clearM">Clear marbles</button><button id="mute" aria-pressed="false">Sound on</button><button id="reset" class="warn">Clear board</button><button id="resetProg" class="warn">Reset progress</button></div>
+  </div></details>
+  <details class="card"><summary>My courses</summary>
+    <div class="tools" style="margin-top:10px"><input type="text" id="cname" maxlength="30" placeholder="Course name" aria-label="Course name"><button id="save">Save</button></div>
+    <ul id="courses"></ul>
+    <p class="note" style="margin-top:8px">Courses are saved in this browser on this device.</p></details>
+  <p class="note">Singularities hide while marbles are rolling. Clear the marbles in Settings to see and move them again.</p>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<script>
+(function(){
+// ===== Settings to play with =====
+let GRAVITY = 1;         // 1 = normal. Try 0.3 for moon gravity
+let BOUNCE = 0.35;       // 0 = no bounce, 1 = super bouncy
+const FRICTION = 0.02;   // how grippy marbles are
+const HOLE_PULL = 2;     // black hole strength
+const MARBLES = 6;       // marbles per drop
+const SIZE = 3.2;        // marble size: radius = SIZE x square root of its number
+const SING_RANGE = 110;  // how far a singularity's pull reaches
+const ORBIT_TIME = 5;    // seconds a marble floats before it starts to drift free
+const PAD_POWER = 8;     // how hard bouncy pads fling
+const FAN_LENGTH = 170;  // how far a fan blows
+const BELT_SPEED = 2.2;  // conveyor speed
+const MAX_ITEMS = 12;    // pieces allowed on the board
+const MAX_MARBLES = 80;  // splitting makes lots of marbles; oldest go first
+const UNLOCKS = {pad:10, fan:20, conv:30}; // divisions needed to unlock each piece
+// =================================
+const hint=document.getElementById('hint');
+if(!window.Matter){hint.textContent='The physics library did not load. Check the internet connection and reload.';return}
+const {Engine,Bodies,Body,Composite,Events}=Matter;
+const store={get(k,d){try{const v=localStorage.getItem('marble.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('marble.'+k,JSON.stringify(v))}catch(e){}}};
+GRAVITY=store.get('grav',GRAVITY);BOUNCE=store.get('bounce',BOUNCE);
+const W=420,H=640,cv=document.getElementById('board'),ctx=cv.getContext('2d'),$=id=>document.getElementById(id);
+const engine=Engine.create({positionIterations:8,velocityIterations:6});
+engine.gravity.y=GRAVITY;
+const world=engine.world,G=0.001; // Matter's gravity scale, so our forces match its gravity
+Composite.add(world,[Bodies.rectangle(-10,H/2,20,H*3,{isStatic:true}),Bodies.rectangle(W+10,H/2,20,H*3,{isStatic:true})]);
+let items=[],marbles=[],flashes=[],notes=[],pending=null,sel=null,drag=null,tool='bar',undoStack=[],dirty=false,speed=1;
+let divTotal=store.get('divs',0),swallowed=0,warped=0,maxOrb=0,bigSplit=0,fastest=0,snapOn=store.get('snap',false);
+const COLS=['#ff5d5d','#ffd23f','#4fd1ff','#7cf29c','#c58bff','#ff9e4a','#f4f4f4'];
+const TOOLS=[['bar','Bar'],['gate','Splitter gate'],['portal','Portals'],['hole','Black hole'],['sing','Singularity'],['pad','Bouncy pad'],['fan','Fan'],['conv','Conveyor']];
+const NAMES=Object.fromEntries(TOOLS);
+const HINTS={bar:'Tap the board to add a bar. Drag the white dots to stretch and turn it.',gate:'Tap to add a splitter gate. A marble that falls through is shared out equally.',portal:'Tap where marbles go in (blue), then where they come out (orange).',hole:'Tap to add a black hole. Marbles that get too close vanish.',sing:'Tap to place a singularity. Marbles float around it, then drift free. It hides once marbles are rolling.',pad:'Tap to add a bouncy pad. Marbles that hit it get flung away.',fan:'Tap to add a fan. Turn it to blow marbles where you want.',conv:'Tap to add a conveyor belt. It carries marbles along.'};
+const SOLID={bar:{h:12,fr:0.1},pad:{h:10,fr:0.05},conv:{h:12,fr:0.4}};
+const radius=v=>Math.max(4.5,SIZE*Math.sqrt(v)); // area, and so weight, grows with the number
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),sn=v=>snapOn?Math.round(v/15)*15:v,STEP=Math.PI/12;
+
+// ---- Sound (made in the browser, no files) ----
+let ac=null,muted=store.get('mute',false),lastClack=0;
+function audio(){if(!ac){try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(ac&&ac.state==='suspended')ac.resume().catch(()=>{})}
+document.addEventListener('pointerdown',audio);
+function tone(f,dur,type,vol,f2,delay){if(muted||!ac||ac.state!=='running')return;const t=ac.currentTime+(delay||0),o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur+0.02)}
+const NOTES=[523,659,784,1047,1319,1568];
+const snd={
+  clack(v,r){const n=performance.now();if(n-lastClack<35)return;lastClack=n;tone(300+2400/r,0.05,'triangle',Math.min(0.12,v*0.02))},
+  portal(){tone(300,0.25,'sine',0.08,1400)},hole(){tone(700,0.45,'sawtooth',0.04,60)},
+  split(k){for(let i=0;i<Math.min(k,6);i++)tone(NOTES[i],0.18,'triangle',0.07,null,i*0.06)},
+  no(){tone(140,0.2,'square',0.04,110)},boing(){tone(180,0.25,'square',0.04,520)},
+  yay(){for(let i=0;i<4;i++)tone(NOTES[i]*1.5,0.2,'triangle',0.08,null,i*0.09)}};
+
+// ---- Board items ----
+function build(it){
+  if(it.body){Composite.remove(world,it.body);it.body=null}
+  const s=SOLID[it.k];
+  if(s){const b=Bodies.rectangle(it.x,it.y,it.len,s.h,{isStatic:true,angle:it.a,friction:s.fr,restitution:it.k==='pad'?0.2:BOUNCE});b.item=it;Composite.add(world,b);it.body=b}
+  return it;
+}
+const ser=()=>items.map(it=>{const {body,...r}=it;return r});
+function loadItems(list){for(const it of items)if(it.body)Composite.remove(world,it.body);items=list.map(o=>build({...o}));select(null);updCount();dirty=true}
+function pushUndo(snap){undoStack.push(snap||ser());if(undoStack.length>40)undoStack.shift();dirty=true}
+function updCount(){const c=$('count');c.textContent='Items '+items.length+' / '+MAX_ITEMS;c.classList.toggle('full',items.length>=MAX_ITEMS);$('undo').disabled=!undoStack.length}
+function add(it){
+  if(items.length>=MAX_ITEMS){toast('The board is full: 12 pieces. Remove one first.');snd.no();return null}
+  pushUndo();it.x=sn(it.x);it.y=sn(it.y);items.push(build(it));updCount();return it;
+}
+const DEF={bar:{a:-0.25,len:130},pad:{a:0,len:60},conv:{a:0,len:150,dir:1},gate:{w:110},hole:{},sing:{str:3,push:false},fan:{a:-Math.PI/2,pow:3}};
+const unlocked=k=>!(k in UNLOCKS)||divTotal>=UNLOCKS[k];
+function renderTools(){
+  $('tools').innerHTML=TOOLS.map(([k,n])=>unlocked(k)?`<button data-tool="${k}" class="${k===tool?'on':''}">${n}</button>`:`<button disabled title="Unlocks after ${UNLOCKS[k]} divisions">${n}: ${UNLOCKS[k]} ÷ to unlock</button>`).join('');
+}
+
+// ---- Marbles ----
+const sprites={};
+function sprite(col){if(sprites[col])return sprites[col];const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(21,19,2,32,32,32);g.addColorStop(0,'#fff');g.addColorStop(.35,col);g.addColorStop(1,'rgba(0,0,0,.55)');x.fillStyle=g;x.beginPath();x.arc(32,32,32,0,7);x.fill();return sprites[col]=c}
+function makeMarble(x,y,v,col,vel){
+  const m=Bodies.circle(x,y,radius(v),{restitution:BOUNCE,friction:FRICTION,frictionAir:0.001,density:0.004});
+  m.v=v;m.col=col;m.cool=0;m.gcool=0;m.orb=0;m.trail=[];if(vel)Body.setVelocity(m,vel);
+  Composite.add(world,m);marbles.push(m);
+  if(marbles.length>MAX_MARBLES)marbles[0].gone='out';
+  return m;
+}
+const level=()=>Math.min(5,1+Math.floor(divTotal/8)),MAXV=[0,12,20,36,48,72],rnd=a=>a[(Math.random()*a.length)|0];
+const gatesOn=()=>items.filter(i=>i.k==='gate');
+function valueFor(d){const top=MAXV[level()];return d*(2+Math.floor(Math.random()*Math.max(1,Math.floor(top/d)-1)))}
+function pickValue(){
+  const ds=gatesOn().map(g=>g.d);if(!ds.length)ds.push(2);
+  let d=rnd(ds);if(ds.length>1&&Math.random()<.5){const d2=rnd(ds);if(d*d2*2<=MAXV[level()])d*=d2}
+  return Math.min(valueFor(d),Math.max(MAXV[level()],d*2));
+}
+let dropTimers=[];
+function drop(first){
+  let i=0;
+  if(first){makeMarble(clamp(first.g.x+(Math.random()-.5)*20,20,W-20),-25,first.v,rnd(COLS));i=1}
+  for(;i<MARBLES;i++)dropTimers.push(setTimeout(()=>makeMarble(W/2+(Math.random()-.5)*140,-25,pickValue(),rnd(COLS)),i*220));
+}
+
+
+// ---- Physics each step ----
+const ORBIT_STEPS=ORBIT_TIME*120;
+Events.on(engine,'beforeUpdate',()=>{
+  const by={};for(const it of items)(by[it.k]=by[it.k]||[]).push(it);
+  for(const m of marbles){
+    const x=m.position.x,y=m.position.y,r=m.circleRadius;
+    for(const h of by.hole||[]){
+      const dx=h.x-x,dy=h.y-y,d2=Math.max(dx*dx+dy*dy,144),d=Math.sqrt(d2),f=m.mass*G*HOLE_PULL*3600/d2; // inverse-square, like real gravity
+      Body.applyForce(m,m.position,{x:f*dx/d,y:f*dy/d});if(d<14)m.gone='hole';
+    }
+    let inWell=false;
+    for(const s of by.sing||[]){
+      const dx=s.x-x,dy=s.y-y,d2=dx*dx+dy*dy,d=Math.sqrt(d2)||1;if(d>SING_RANGE)continue;inWell=true;
+      const k=s.str*0.35*SING_RANGE*SING_RANGE/(d2+900); // pull in units of normal gravity, softened at the centre
+      if(s.push){const f=-m.mass*G*k;Body.applyForce(m,m.position,{x:f*dx/d,y:f*dy/d});continue}
+      m.orb++;
+      const fade=m.orb<ORBIT_STEPS?1:Math.max(0,1-(m.orb-ORBIT_STEPS)/360),lift=fade*Math.min(1,(1-d/SING_RANGE)*2),f=m.mass*G*k*fade;
+      Body.applyForce(m,m.position,{x:f*dx/d-f*0.1*dy/d,y:f*dy/d+f*0.1*dx/d-m.mass*G*GRAVITY*lift});
+      if(fade===1)maxOrb=Math.max(maxOrb,m.orb/120);
+    }
+    if(!inWell&&m.orb>0)m.orb=Math.max(0,m.orb-2);
+    for(const fn of by.fan||[]){
+      const ca=Math.cos(fn.a),sa=Math.sin(fn.a),dx=x-fn.x,dy=y-fn.y,al=dx*ca+dy*sa,ac2=-dx*sa+dy*ca;
+      if(al>0&&al<FAN_LENGTH&&Math.abs(ac2)<28){const f=m.mass*G*fn.pow*0.8*(1-al/FAN_LENGTH*0.7);Body.applyForce(m,m.position,{x:ca*f,y:sa*f})}
+    }
+    for(const c of by.conv||[]){
+      const ca=Math.cos(c.a),sa=Math.sin(c.a),dx=x-c.x,dy=y-c.y,al=dx*ca+dy*sa,ac2=-dx*sa+dy*ca;
+      if(Math.abs(al)<c.len/2&&Math.abs(ac2)<r+8){const v=m.velocity,vt=v.x*ca+v.y*sa,dv=(c.dir*BELT_SPEED-vt)*0.12;Body.setVelocity(m,{x:v.x+ca*dv,y:v.y+sa*dv})}
+    }
+    if(m.gcool>0)m.gcool--;
+    for(const g of by.gate||[]){
+      if(m.lastGate===g&&m.gcool>0)continue;
+      if(Math.abs(x-g.x)<g.w/2&&Math.abs(y-g.y)<8){
+        m.lastGate=g;m.gcool=90;
+        if(m.v>1&&m.v%g.d===0){m.split=g;m.gone='split'}
+        else{notes.push({x:g.x,y:g.y-24,t:0,txt:m.v+' won’t share by '+g.d});log(m.v+' ÷ '+g.d+' doesn’t share evenly',true);snd.no()}
+        break;
+      }
+    }
+    if(m.cool>0)m.cool--;
+    else for(const p of by.portal||[]){
+      let done=false;
+      for(const [sx,sy,tx,ty] of [[p.x,p.y,p.x2,p.y2],[p.x2,p.y2,p.x,p.y]])if(Math.hypot(x-sx,y-sy)<16){Body.setPosition(m,{x:tx,y:ty});m.cool=80;m.trail=[];warped++;snd.portal();done=true;break}
+      if(done)break;
+    }
+    const v=m.velocity,sp=Math.hypot(v.x,v.y);
+    fastest=Math.max(fastest,Math.min(sp,10)*120);
+    if(sp>10)Body.setVelocity(m,{x:v.x*10/sp,y:v.y*10/sp});
+    if(m.position.y>H+60)m.gone='out';
+  }
+});
+Events.on(engine,'collisionStart',e=>{
+  for(const p of e.pairs){
+    const a=p.bodyA,b=p.bodyB,m=a.v?a:b.v?b:null;if(!m)continue;const o=m===a?b:a;
+    if(o.item&&o.item.k==='pad'){
+      let nx=Math.sin(o.angle),ny=-Math.cos(o.angle);
+      if((m.position.x-o.position.x)*nx+(m.position.y-o.position.y)*ny<0){nx=-nx;ny=-ny}
+      const v=m.velocity,vn=v.x*nx+v.y*ny;Body.setVelocity(m,{x:v.x-vn*nx+nx*PAD_POWER,y:v.y-vn*ny+ny*PAD_POWER});snd.boing();continue;
+    }
+    const rv=Math.hypot(a.velocity.x-b.velocity.x,a.velocity.y-b.velocity.y);if(rv>1.2)snd.clack(rv,m.circleRadius);
+  }
+});
+function split(m){
+  const g=m.split,n=g.d,v=m.v/n,r=radius(v),vel=m.velocity;
+  for(let i=0;i<n;i++){
+    const off=i-(n-1)/2,x=clamp(m.position.x+off*r*2.2,r,W-r);
+    const c=makeMarble(x,g.y+10+r,v,m.col,{x:vel.x+off*0.5,y:Math.max(vel.y*0.6,0.5)});c.lastGate=g;c.gcool=120;
+  }
+  const lv=level();divTotal++;store.set('divs',divTotal);bigSplit=Math.max(bigSplit,m.v);
+  flashes.push({x:m.position.x,y:g.y,t:0,col:'#5fe3a1'});snd.split(n);log(m.v+' ÷ '+n+' = '+v);
+  for(const k in UNLOCKS)if(divTotal===UNLOCKS[k]){toast('New piece unlocked: '+NAMES[k]+'!');snd.yay();renderTools()}
+  if(level()>lv)toast('Level '+level()+'! Bigger numbers coming.');
+}
+function cleanup(){
+  for(let i=marbles.length-1;i>=0;i--){const m=marbles[i];if(!m.gone)continue;
+    Composite.remove(world,m);marbles.splice(i,1);
+    if(m.gone==='hole'){swallowed++;snd.hole();flashes.push({x:m.position.x,y:m.position.y,t:0,col:m.col})}
+    if(m.gone==='split')split(m);
+  }
+}
+const logEl=$('log');
+function log(txt,no){const li=document.createElement('li');li.textContent=txt;if(no)li.className='no';logEl.prepend(li);while(logEl.children.length>6)logEl.lastChild.remove();showLvl()}
+const showLvl=()=>{$('lvl').textContent='Level '+level()+' · Divisions: '+divTotal};
+let toastT=0;function toast(t){const el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,2600)}
+
+// ---- Drawing ----
+function fit(){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d)}
+const ro=new ResizeObserver(fit);ro.observe(cv);
+function ring(x,y,r,col,t,dir){ctx.save();ctx.translate(x,y);ctx.rotate(t*0.003*dir);ctx.strokeStyle=col;ctx.lineWidth=3;ctx.setLineDash([7,5]);ctx.beginPath();ctx.arc(0,0,r,0,7);ctx.stroke();ctx.restore();
+  const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,col+'aa');g.addColorStop(1,col+'00');ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()}
+const building=()=>marbles.length===0;
+const ends=it=>{const c=Math.cos(it.a)*it.len/2,s=Math.sin(it.a)*it.len/2;return[{x:it.x-c,y:it.y-s,s:-1},{x:it.x+c,y:it.y+s,s:1}]};
+function drawItem(it,t){
+  const isSel=sel===it;ctx.lineWidth=1.5;
+  if(it.k==='sing'){
+    if(building()||isSel){
+      ctx.strokeStyle=it.push?'rgba(255,170,120,.35)':'rgba(170,220,255,.35)';ctx.setLineDash([3,6]);ctx.beginPath();ctx.arc(it.x,it.y,SING_RANGE,0,7);ctx.stroke();ctx.setLineDash([]);
+      ctx.fillStyle=it.push?'#ffb07a':'#bfe6ff';ctx.beginPath();ctx.arc(it.x,it.y,5,0,7);ctx.fill();
+      for(let i=0;i<4;i++){const a=t*0.002*(it.push?-1:1)+i*1.57;ctx.beginPath();ctx.arc(it.x,it.y,12,a,a+0.8);ctx.stroke()}
+      ctx.fillStyle='rgba(255,255,255,.75)';ctx.font='600 12px Inter,system-ui,sans-serif';ctx.fillText((it.push?'push ':'pull ')+it.str,it.x,it.y+28);
+      if(isSel){ctx.strokeStyle='#fff';ctx.beginPath();ctx.arc(it.x,it.y,20,0,7);ctx.stroke()}
+    }else{
+      let near=0;for(const m of marbles){const d=Math.hypot(m.position.x-it.x,m.position.y-it.y);if(d<SING_RANGE)near=Math.max(near,1-d/SING_RANGE)}
+      if(near>0)for(let i=0;i<3;i++){const r=14+i*12+Math.sin(t*0.006+i)*3;ctx.strokeStyle=`rgba(200,230,255,${0.28*near*(1-i/3)})`;ctx.beginPath();ctx.ellipse(it.x,it.y,r,r*0.92,t*0.001,0,7);ctx.stroke()}
+    }
+  }else if(it.k==='hole'){
+    const g=ctx.createRadialGradient(it.x,it.y,12,it.x,it.y,70);g.addColorStop(0,'rgba(180,120,255,.6)');g.addColorStop(.4,'rgba(120,70,220,.18)');g.addColorStop(1,'rgba(80,40,180,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(it.x,it.y,70,0,7);ctx.fill();
+    ctx.strokeStyle='rgba(220,190,255,.5)';ctx.lineWidth=2;for(let i=0;i<3;i++){const a=t*0.004+i*2.1;ctx.beginPath();ctx.arc(it.x,it.y,22+i*7,a,a+1.4);ctx.stroke()}
+    ctx.fillStyle='#000';ctx.beginPath();ctx.arc(it.x,it.y,13,0,7);ctx.fill();ctx.strokeStyle='#f3d9ff';ctx.lineWidth=1.5;ctx.stroke();
+    if(isSel){ctx.strokeStyle='#fff';ctx.setLineDash([4,4]);ctx.beginPath();ctx.arc(it.x,it.y,26,0,7);ctx.stroke();ctx.setLineDash([])}
+  }else if(it.k==='portal'){
+    ctx.strokeStyle='rgba(255,255,255,.12)';ctx.lineWidth=1;ctx.setLineDash([2,6]);ctx.beginPath();ctx.moveTo(it.x,it.y);ctx.lineTo(it.x2,it.y2);ctx.stroke();ctx.setLineDash([]);
+    ring(it.x,it.y,16,'#39d0e0',t,1);ring(it.x2,it.y2,16,'#ff8a3d',t,-1);
+    if(isSel){ctx.strokeStyle='#fff';ctx.lineWidth=1.5;for(const [x,y] of [[it.x,it.y],[it.x2,it.y2]]){ctx.beginPath();ctx.arc(x,y,24,0,7);ctx.stroke()}}
+  }else if(it.k==='gate'){
+    const x0=it.x-it.w/2,band=ctx.createLinearGradient(0,it.y-8,0,it.y+8);band.addColorStop(0,'rgba(95,227,161,0)');band.addColorStop(.5,'rgba(95,227,161,.35)');band.addColorStop(1,'rgba(95,227,161,0)');
+    ctx.fillStyle=band;ctx.fillRect(x0,it.y-8,it.w,16);
+    ctx.strokeStyle='#5fe3a1';ctx.lineWidth=2;ctx.setLineDash([6,5]);ctx.lineDashOffset=-t*0.02;ctx.beginPath();ctx.moveTo(x0,it.y);ctx.lineTo(x0+it.w,it.y);ctx.stroke();ctx.setLineDash([]);ctx.lineDashOffset=0;
+    ctx.fillStyle='#e8c48a';for(const px of [x0-4,x0+it.w-4]){ctx.beginPath();ctx.roundRect(px,it.y-12,8,24,4);ctx.fill()}
+    ctx.fillStyle=isSel?'#fff':'#5fe3a1';ctx.beginPath();ctx.roundRect(it.x-20,it.y-34,40,22,11);ctx.fill();
+    ctx.fillStyle='#10261c';ctx.font='600 16px Fredoka,system-ui,sans-serif';ctx.fillText('÷'+it.d,it.x,it.y-22.5);
+  }else if(it.k==='fan'){
+    ctx.save();ctx.translate(it.x,it.y);ctx.rotate(it.a);
+    ctx.strokeStyle='rgba(200,240,255,.25)';ctx.lineWidth=1.5;
+    for(let i=0;i<5;i++){const yy=-20+i*10,ph=((t*0.12*it.pow/3+i*37)%FAN_LENGTH);ctx.beginPath();ctx.moveTo(16+ph,yy);ctx.lineTo(16+Math.min(FAN_LENGTH,ph+26),yy);ctx.stroke()}
+    ctx.fillStyle='#8aa3ad';ctx.beginPath();ctx.roundRect(-14,-22,22,44,6);ctx.fill();
+    ctx.translate(-3,0);ctx.rotate(t*0.02*it.pow);ctx.fillStyle='#e9f6fa';for(let i=0;i<3;i++){ctx.rotate(2.09);ctx.beginPath();ctx.ellipse(0,-8,3.5,8,0,0,7);ctx.fill()}
+    ctx.restore();
+    if(isSel){ctx.strokeStyle='#fff';ctx.beginPath();ctx.arc(it.x,it.y,28,0,7);ctx.stroke()}
+  }else{
+    ctx.save();ctx.translate(it.x,it.y);ctx.rotate(it.a);const L=it.len;
+    if(it.k==='pad'){ctx.fillStyle='#7a4a1c';ctx.fillRect(-L/2+4,0,L-8,6);ctx.fillStyle='#ff4f7b';ctx.beginPath();ctx.roundRect(-L/2,-5,L,10,5);ctx.fill();ctx.strokeStyle='#ffd0dc';ctx.lineWidth=1.5;ctx.beginPath();for(let x=-L/2+6;x<L/2-6;x+=8){ctx.moveTo(x,-1);ctx.lineTo(x+4,1)}ctx.stroke()}
+    else if(it.k==='conv'){ctx.fillStyle='#3b3f46';ctx.beginPath();ctx.roundRect(-L/2,-6,L,12,6);ctx.fill();ctx.strokeStyle='#ffd23f';ctx.lineWidth=2;const off=(t*0.04*it.dir)%12;ctx.beginPath();for(let x=-L/2+6+((off+12)%12);x<L/2-6;x+=12){ctx.moveTo(x-3,-3);ctx.lineTo(x+3*it.dir,0);ctx.lineTo(x-3,3)}ctx.stroke()}
+    else{const g=ctx.createLinearGradient(0,-6,0,6);g.addColorStop(0,'#f6dba8');g.addColorStop(1,'#c8954f');ctx.fillStyle=g;ctx.beginPath();ctx.roundRect(-L/2,-6,L,12,6);ctx.fill()}
+    if(isSel){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(-L/2-2,-8,L+4,16,8);ctx.stroke()}
+    ctx.restore();
+    if(isSel)for(const e of ends(it)){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(e.x,e.y,7,0,7);ctx.fill();ctx.strokeStyle='#ff6a2b';ctx.lineWidth=2;ctx.stroke()}
+  }
+}
+function draw(t){
+  const s=cv.width/W;ctx.setTransform(s,0,0,s,0,0);ctx.clearRect(0,0,W,H);
+  ctx.fillStyle=snapOn?'rgba(255,255,255,.14)':'rgba(255,255,255,.07)';for(let x=15;x<W;x+=30)for(let y=15;y<H;y+=30)ctx.fillRect(x-1,y-1,2,2);
+  ctx.fillStyle='rgba(255,255,255,.1)';ctx.fillRect(W/2-70,0,140,5);
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  for(const it of items)drawItem(it,t);
+  if(pending)ring(pending.x,pending.y,16,'#39d0e0',t,1);
+  const trails=marbles.length<40;
+  for(const m of marbles){
+    const {x,y}=m.position,r=m.circleRadius;
+    if(trails){m.trail.push(x,y);if(m.trail.length>10)m.trail.splice(0,2);ctx.fillStyle=m.col+'22';for(let i=0;i<m.trail.length;i+=2){ctx.beginPath();ctx.arc(m.trail[i],m.trail[i+1],r*(i/10),0,7);ctx.fill()}}
+    ctx.drawImage(sprite(m.col),x-r,y-r,r*2,r*2);
+    ctx.save();ctx.translate(x,y);ctx.rotate(m.angle); // the number turns with the marble, so you can see it roll
+    ctx.font=`600 ${Math.max(8,r*(m.v>9?0.95:1.15))|0}px Fredoka,system-ui,sans-serif`;
+    ctx.lineWidth=2.5;ctx.strokeStyle='rgba(0,0,0,.55)';ctx.strokeText(m.v,0,1);ctx.fillStyle='#fff';ctx.fillText(m.v,0,1);ctx.restore();
+  }
+  for(let i=flashes.length-1;i>=0;i--){const f=flashes[i];f.t++;ctx.strokeStyle=f.col;ctx.globalAlpha=1-f.t/30;ctx.lineWidth=2;ctx.beginPath();ctx.arc(f.x,f.y,4+f.t,0,7);ctx.stroke();ctx.globalAlpha=1;if(f.t>30)flashes.splice(i,1)}
+  ctx.font='600 13px Inter,system-ui,sans-serif';
+  for(let i=notes.length-1;i>=0;i--){const n=notes[i];n.t++;ctx.globalAlpha=Math.max(0,1-n.t/70);ctx.fillStyle='#ffd8c2';ctx.fillText(n.txt,clamp(n.x,70,W-70),n.y-n.t*0.3);ctx.globalAlpha=1;if(n.t>70)notes.splice(i,1)}
+}
+
+// ---- Main loop: two small physics steps per frame so fast marbles don't pass through bars ----
+let last=performance.now(),acc=0,frame=0;
+function loop(t){
+  acc+=Math.min(t-last,100)*speed;last=t;
+  while(acc>=1000/60){Engine.update(engine,1000/120);cleanup();Engine.update(engine,1000/120);cleanup();acc-=1000/60}
+  draw(t);
+  if(++frame%15===0){$('stPlay').textContent=marbles.length;$('stOrb').textContent=maxOrb.toFixed(1)+' s';$('stBig').textContent=bigSplit?bigSplit+' split':'none yet';$('stFast').textContent=Math.round(fastest)+' px/s';$('stPort').textContent=warped+' · '+swallowed}
+  requestAnimationFrame(loop);
+}
+document.addEventListener('visibilitychange',()=>{last=performance.now()}); // the game pauses in a hidden tab
+setInterval(()=>{if(dirty){store.set('board',ser());dirty=false}},1000);
+
+// ---- Touch and mouse ----
+function pt(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+function onSeg(p,it){const dx=p.x-it.x,dy=p.y-it.y,c=Math.cos(it.a),s=Math.sin(it.a);return Math.abs(dx*c+dy*s)<it.len/2+6&&Math.abs(-dx*s+dy*c)<14}
+const near=(p,x,y,r)=>Math.hypot(p.x-x,p.y-y)<r;
+function hit(p){
+  if(sel&&SOLID[sel.k])for(const e of ends(sel))if(near(p,e.x,e.y,18))return{it:sel,mode:'end',s:e.s};
+  for(let i=items.length-1;i>=0;i--){const it=items[i];
+    if(it.k==='sing'){if(building()&&near(p,it.x,it.y,22))return{it,mode:'move'}}
+    else if(it.k==='hole'){if(near(p,it.x,it.y,24))return{it,mode:'move'}}
+    else if(it.k==='portal'){if(near(p,it.x,it.y,22))return{it,mode:'pa'};if(near(p,it.x2,it.y2,22))return{it,mode:'pb'}}
+    else if(it.k==='gate'){if(Math.abs(p.x-it.x)<it.w/2+8&&p.y>it.y-36&&p.y<it.y+14)return{it,mode:'move'}}
+    else if(it.k==='fan'){if(near(p,it.x,it.y,26))return{it,mode:'move'}}
+    else if(onSeg(p,it))return{it,mode:'move'};
+  }
+  return null;
+}
+const selBox=$('sel'),selTools=$('selTools');
+function select(it){
+  sel=it;selBox.hidden=!it;if(!it)return;
+  $('selName').textContent='Selected: '+NAMES[it.k];
+  const pm=(a,label,b)=>`<button data-act="${a}-" aria-label="Less">−</button><span class="val">${label}</span><button data-act="${a}+" aria-label="More">+</button>`;
+  let h='';
+  if(SOLID[it.k])h='<button data-act="tl">Tilt left</button><button data-act="tr">Tilt right</button>';
+  if(it.k==='conv')h+='<button data-act="rev">Reverse</button>';
+  if(it.k==='gate')h=pm('d','Divide by '+it.d);
+  if(it.k==='sing')h=pm('s','Strength '+it.str)+`<button data-act="push">${it.push?'Switch to pull':'Switch to push'}</button>`;
+  if(it.k==='fan')h='<button data-act="tl">Turn left</button><button data-act="tr">Turn right</button>'+pm('p','Power '+it.pow);
+  selTools.innerHTML=h+'<button data-act="del" class="warn">Remove</button>';
+}
+selTools.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||!sel)return;const it=sel,a=b.dataset.act;
+  if(a==='del'){pushUndo();if(it.body)Composite.remove(world,it.body);items=items.filter(x=>x!==it);select(null);updCount();return}
+  pushUndo();
+  const turn=snapOn?STEP:0.2;
+  if(a==='tl')it.a=snapOn?Math.round((it.a-turn)/STEP)*STEP:it.a-turn;
+  if(a==='tr')it.a=snapOn?Math.round((it.a+turn)/STEP)*STEP:it.a+turn;
+  if(a==='rev')it.dir=-it.dir;
+  if(a==='d-')it.d=Math.max(2,it.d-1);if(a==='d+')it.d=Math.min(9,it.d+1);
+  if(a==='s-')it.str=Math.max(1,it.str-1);if(a==='s+')it.str=Math.min(12,it.str+1);
+  if(a==='push')it.push=!it.push;
+  if(a==='p-')it.pow=Math.max(1,it.pow-1);if(a==='p+')it.pow=Math.min(6,it.pow+1);
+  build(it);select(it);updCount();
+});
+cv.addEventListener('pointerdown',e=>{
+  const p=pt(e),h=hit(p);cv.setPointerCapture(e.pointerId);
+  if(h){
+    select(h.it);const it=h.it;drag={...h,pre:ser(),moved:false,ox:p.x-(h.mode==='pb'?it.x2:it.x),oy:p.y-(h.mode==='pb'?it.y2:it.y)};
+    if(h.mode==='end'){const f=ends(it).find(e=>e.s!==h.s);drag.fx=f.x;drag.fy=f.y}
+    return;
+  }
+  if(tool==='portal'){
+    if(!pending){if(items.length>=MAX_ITEMS){toast('The board is full: 12 pieces. Remove one first.');return}pending={x:sn(p.x),y:sn(p.y)};hint.textContent='Now tap where the marbles should come out.';return}
+    const it=add({k:'portal',x:pending.x,y:pending.y,x2:p.x,y2:p.y});if(it){it.x2=sn(it.x2);it.y2=sn(it.y2);select(it)}
+    pending=null;hint.textContent=HINTS.portal;return;
+  }
+  const it=add({k:tool,x:p.x,y:p.y,...DEF[tool],...(tool==='gate'?{d:2+((Math.random()*3)|0)}:{})});
+  if(it)select(it);
+});
+cv.addEventListener('pointermove',e=>{
+  if(!drag)return;const p=pt(e),it=drag.it;drag.moved=true;
+  if(drag.mode==='end'){
+    const px=sn(p.x),py=sn(p.y),ux=px-drag.fx,uy=py-drag.fy,len=clamp(Math.hypot(ux,uy),40,320);
+    let a=drag.s>0?Math.atan2(uy,ux):Math.atan2(-uy,-ux);if(snapOn)a=Math.round(a/STEP)*STEP;
+    const dirx=Math.cos(a)*drag.s,diry=Math.sin(a)*drag.s;
+    it.len=len;it.a=a;it.x=drag.fx+dirx*len/2;it.y=drag.fy+diry*len/2;build(it);return;
+  }
+  const x=sn(clamp(p.x-drag.ox,10,W-10)),y=sn(clamp(p.y-drag.oy,10,H-10));
+  if(drag.mode==='pb'){it.x2=x;it.y2=y}else{it.x=x;it.y=y;if(it.body)Body.setPosition(it.body,{x,y})}
+});
+const end=()=>{if(drag&&drag.moved){pushUndo(drag.pre);updCount()}drag=null};
+cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+
+// ---- Buttons and settings ----
+$('tools').addEventListener('click',e=>{const b=e.target.closest('button[data-tool]');if(!b)return;tool=b.dataset.tool;pending=null;hint.textContent=HINTS[tool];renderTools()});
+function undo(){if(!undoStack.length)return;const s=undoStack.pop();for(const it of items)if(it.body)Composite.remove(world,it.body);items=s.map(o=>build({...o}));select(null);updCount();dirty=true}
+$('undo').onclick=undo;
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();undo()}
+  if((e.key==='Delete'||e.key==='Backspace')&&sel&&e.target===document.body){selTools.querySelector('[data-act=del]').click()}
+});
+$('drop').onclick=()=>{audio();drop()};
+function clearMarbles(){for(const t of dropTimers)clearTimeout(t);dropTimers=[];for(const m of marbles)Composite.remove(world,m);marbles=[]}
+$('clearM').onclick=()=>{clearMarbles();toast('Marbles cleared')};
+$('slow').onclick=e=>{speed=speed===1?0.3:1;e.currentTarget.classList.toggle('on',speed<1);e.currentTarget.setAttribute('aria-pressed',speed<1)};
+const muteBtn=$('mute');const showMute=()=>{muteBtn.textContent=muted?'Sound off':'Sound on';muteBtn.setAttribute('aria-pressed',muted)};
+muteBtn.onclick=()=>{muted=!muted;store.set('mute',muted);showMute();audio()};showMute();
+$('reset').onclick=()=>{if(!items.length)return;pushUndo();loadItems([]);clearMarbles();toast('Board cleared. Undo brings it back.')};
+$('resetProg').onclick=()=>{divTotal=0;store.set('divs',0);renderTools();showLvl();toast('Progress reset to level 1.')};
+const grav=$('grav'),bounce=$('bounce');grav.value=GRAVITY;bounce.value=BOUNCE;
+const showSet=()=>{$('oGrav').textContent=(+GRAVITY).toFixed(1);$('oBounce').textContent=(+BOUNCE).toFixed(2)};showSet();
+grav.oninput=()=>{GRAVITY=+grav.value;engine.gravity.y=GRAVITY;store.set('grav',GRAVITY);showSet()};
+bounce.oninput=()=>{BOUNCE=+bounce.value;store.set('bounce',BOUNCE);for(const m of marbles)m.restitution=BOUNCE;for(const it of items)if(it.body&&it.k!=='pad')it.body.restitution=BOUNCE;showSet()};
+$('snap').checked=snapOn;$('snap').onchange=e=>{snapOn=e.target.checked;store.set('snap',snapOn)};
+
+// ---- Saved courses ----
+let courses=store.get('courses',[]);
+function renderCourses(){
+  const ul=$('courses');ul.textContent='';
+  courses.forEach((c,i)=>{const li=document.createElement('li'),sp=document.createElement('span');sp.textContent=c.name+' · '+c.items.length+' pieces';
+    const l=document.createElement('button');l.textContent='Load';l.onclick=()=>{pushUndo();loadItems(c.items);toast('Loaded '+c.name)};
+    const d=document.createElement('button');d.textContent='Delete';d.className='warn';d.onclick=()=>{courses.splice(i,1);store.set('courses',courses);renderCourses()};
+    li.append(sp,l,d);ul.append(li)});
+}
+$('save').onclick=()=>{
+  const n=$('cname').value.trim()||'Course '+(courses.length+1);
+  const i=courses.findIndex(c=>c.name===n),c={name:n,items:ser()};
+  if(i>=0)courses[i]=c;else{courses.unshift(c);courses=courses.slice(0,10)}
+  store.set('courses',courses);renderCourses();$('cname').value='';toast('Saved '+n);
+};
+
+// ---- Start: last board, or a starter course ----
+const START=[{k:'gate',x:210,y:95,d:2,w:130},{k:'bar',x:150,y:190,a:0.35,len:170},{k:'bar',x:290,y:300,a:-0.35,len:170},{k:'sing',x:250,y:420,str:3,push:false},{k:'gate',x:110,y:500,d:3,w:100},{k:'bar',x:140,y:575,a:0.3,len:140},{k:'hole',x:345,y:545},{k:'portal',x:385,y:615,x2:60,y2:300}];
+const saved=store.get('board',null);
+items=(Array.isArray(saved)?saved:START).slice(0,MAX_ITEMS).map(o=>build({...o}));
+renderTools();updCount();showLvl();renderCourses();fit();requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
